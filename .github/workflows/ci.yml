@@ -94,17 +94,31 @@ jobs:
       - name: Report APK
         run: |
           set -euo pipefail
-          APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -1)
-          echo "APK: $APK"
-          ls -lh "$APK"
-          # 里面必须真有前端产物，否则又是一个只有占位页的空包
-          if ! unzip -l "$APK" | grep -q 'assets/www/editor.html'; then
-            echo "::error::APK 里没有 assets/www/editor.html —— 前端没有被打进去"
-            unzip -l "$APK" | grep 'assets/www' | head -5
+          # -print -quit：find 自己退出，不用 | head -1。
+          # 管道接 head 时，head 读完立刻关闭写端，前面的命令会收到 SIGPIPE，
+          # 在 pipefail 下整条流水线就被判失败 —— 报错还写成 "Broken pipe"，
+          # 看着像 unzip 坏了，其实是打印日志的方式有问题。
+          APK=$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)
+          if [ -z "$APK" ]; then
+            echo "::error::没有找到 APK"
             exit 1
           fi
-          echo "前端产物已打进去："
-          unzip -l "$APK" | grep 'assets/www' | head -5
+          echo "APK: $APK"
+          ls -lh "$APK"
+
+          # 整份清单先完整读到变量里，后面所有判断都在内存里做，不再碰管道
+          LISTING=$(unzip -l "$APK")
+
+          # 里面必须真有前端产物，否则又是一个只有占位页的空包
+          if [[ "$LISTING" != *"assets/www/editor.html"* ]]; then
+            echo "::error::APK 里没有 assets/www/editor.html —— 前端没有被打进去"
+            printf '%s\n' "$LISTING" | grep 'assets/www' | sed -n '1,10p' || true
+            exit 1
+          fi
+
+          echo "前端产物已打进去（前 5 条）："
+          # sed 会把整个流读完，不会提前关闭管道，所以这里不会有 SIGPIPE
+          printf '%s\n' "$LISTING" | grep 'assets/www' | sed -n '1,5p' || true
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
