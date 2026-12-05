@@ -5,8 +5,25 @@ plugins {
 // ---- 签名材料：只在 CI 注入时启用 ----------------------------------------
 // 未注入时 release 变体产出未签名 APK —— 依然能构建、能装（需手动签名），
 // 保证「任何一台干净的机器 clone 下来就能 assembleRelease」。
-def keystoreB64 = System.getenv('BILUP_KEYSTORE_BASE64')
-def hasReleaseKey = keystoreB64 != null && !keystoreB64.trim().isEmpty()
+//
+// 为什么容忍两套变量名：仓库里早先配的 secret 叫 KEYSTORE_FILE / KEYSTORE_PASSWORD
+// / KEY_ALIAS / KEY_PASSWORD，新的一套是 BILUP_* 前缀。两套都认，避免为了改名
+// 重新录一遍密钥（密钥录错一次就是一次不可逆的签名错误）。
+def envOr = { String... names ->
+    for (String n : names) {
+        String v = System.getenv(n)
+        if (v != null && !v.trim().isEmpty()) {
+            return v
+        }
+    }
+    return null
+}
+
+def keystoreB64 = envOr('BILUP_KEYSTORE_BASE64', 'KEYSTORE_FILE')
+def ksStorePassword = envOr('BILUP_KEYSTORE_PASSWORD', 'KEYSTORE_PASSWORD')
+def ksAlias = envOr('BILUP_KEY_ALIAS', 'KEY_ALIAS') ?: 'bilup'
+def ksKeyPassword = envOr('BILUP_KEY_PASSWORD', 'KEY_PASSWORD') ?: ksStorePassword
+def hasReleaseKey = keystoreB64 != null
 
 android {
     namespace 'org.bilup.app'
@@ -27,14 +44,24 @@ android {
     signingConfigs {
         if (hasReleaseKey) {
             release {
+                // base64 可能带换行（GitHub secret 里常被折行），也可能带 BOM。
+                // Groovy 的 decodeBase64 是严格解码器，遇到空白直接抛异常，
+                // 所以必须先把所有空白和 BOM 去掉 —— 旧流水线用 base64 -d 才没踩到这个坑。
+                String cleaned = keystoreB64.replaceAll("\\s", "").replace("\uFEFF", "")
+                byte[] raw = cleaned.decodeBase64()
+                if (raw.length < 512) {
+                    throw new GradleException(
+                            "签名密钥解码后只有 ${raw.length} 字节，显然不是 keystore。" +
+                            "请检查 KEYSTORE_FILE / BILUP_KEYSTORE_BASE64 是否为 base64 文本")
+                }
                 def ks = new File(gradle.gradleUserHomeDir, 'bilup-release.keystore')
                 ks.parentFile.mkdirs()
-                ks.bytes = keystoreB64.decodeBase64()
+                ks.bytes = raw
                 storeFile = ks
-                storePassword = System.getenv('BILUP_KEYSTORE_PASSWORD') ?: ''
-                keyAlias = System.getenv('BILUP_KEY_ALIAS') ?: 'bilup'
-                keyPassword = System.getenv('BILUP_KEY_PASSWORD')
-                        ?: (System.getenv('BILUP_KEYSTORE_PASSWORD') ?: '')
+                storePassword = ksStorePassword
+                keyAlias = ksAlias
+                keyPassword = ksKeyPassword
+                logger.lifecycle("签名材料已载入：${raw.length} 字节，alias=${ksAlias}")
             }
         }
     }
@@ -59,6 +86,15 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // 前端产物不压缩存储。
+    // AssetServer 每次都是从 assets 里流式读文件，压缩存储意味着每次读都要现解压 ——
+    // 18MB 的 js 在低端机上这段解压会直接体现在"打开编辑器要等好几秒"里。
+    // 代价是 APK 变大（约 +10MB），换来首次加载和二次加载都更稳。
+    // 注：AGP 9 起 aaptOptions 会被移除，届时改成 androidResources { noCompress ... }。
+    aaptOptions {
+        noCompress 'js', 'mjs', 'css', 'html', 'json', 'wasm', 'svg', 'txt'
     }
 
     // 兼容性检查只警告，不阻断构建（CI 用 verify.sh 做真正的前置校验）

@@ -69,7 +69,8 @@ jobs:
         if: ${{ !inputs.skip_web }}
         uses: pnpm/action-setup@v4
         with:
-          version: 10
+          # 与 CI、本地保持一致
+          version: 10.33.0
 
       - name: Set up Node
         if: ${{ !inputs.skip_web }}
@@ -81,6 +82,8 @@ jobs:
         if: ${{ !inputs.skip_web }}
         env:
           BILUP_GIT_TOKEN: ${{ secrets.BILUP_GIT_TOKEN }}
+          # webpack 打 1000+ 个模块，默认堆容易 OOM
+          NODE_OPTIONS: '--max-old-space-size=4096'
         run: bash scripts/build-web.sh
 
       - name: Static verification
@@ -91,12 +94,16 @@ jobs:
 
       - name: Assemble release
         env:
-          # 没有配置密钥时 gradle 会产出未签名包（仍可构建），用于验证链路；
-          # 真正发版必须在仓库 Secrets 里配置这四项。
+          # 新的一套名字
           BILUP_KEYSTORE_BASE64: ${{ secrets.BILUP_KEYSTORE_BASE64 }}
           BILUP_KEYSTORE_PASSWORD: ${{ secrets.BILUP_KEYSTORE_PASSWORD }}
           BILUP_KEY_ALIAS: ${{ secrets.BILUP_KEY_ALIAS }}
           BILUP_KEY_PASSWORD: ${{ secrets.BILUP_KEY_PASSWORD }}
+          # 仓库里早先配的一套名字（gradle 侧做了回退，两套都认）
+          KEYSTORE_FILE: ${{ secrets.KEYSTORE_FILE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           ./gradlew --no-daemon --stacktrace assembleRelease \
             -PbilupVersionName="${{ steps.v.outputs.version }}" \
@@ -110,7 +117,7 @@ jobs:
           ls -lh out/
           # 未签名的包发出去会害人，直接让流水线红掉
           if ls out/*-unsigned.apk >/dev/null 2>&1; then
-            echo "::error::产物未签名。请在仓库 Secrets 配置 BILUP_KEYSTORE_BASE64 / BILUP_KEYSTORE_PASSWORD / BILUP_KEY_ALIAS / BILUP_KEY_PASSWORD"
+            echo "::error::产物未签名。请检查仓库 Secrets 里的 KEYSTORE_FILE / KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD（或 BILUP_* 同名版本）是否已配置且为 base64 文本"
             exit 1
           fi
 

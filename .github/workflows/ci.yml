@@ -1,8 +1,10 @@
 name: CI
 
-# 每次推送/PR 都跑：静态校验 + debug 构建。
-# 这里刻意**不**构建 Web 产物（要拉 pnpm 依赖、耗时数分钟），
-# 保证 CI 反馈足够快；完整链路留给 Release 工作流。
+# 每次推送/PR：先构建 scratch-gui，再把它打进 APK。
+#
+# 为什么 CI 也要构建前端：不构建的话 APK 里只有占位页，
+# 装上去什么都验证不了 —— 那样的产物没有意义。
+# 代价是每次跑 10 分钟上下，靠 pnpm store 与 Gradle 缓存压住。
 on:
   push:
     branches: [main, develop]
@@ -13,11 +15,14 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  NODE_OPTIONS: '--max-old-space-size=4096'
+
 jobs:
-  build:
-    name: Verify & Assemble (debug)
+  apk:
+    name: Build GUI & Assemble APK
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v4
@@ -40,14 +45,66 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          # 与本地一致。版本不统一会出现"本地能装、CI 解析出一套不同依赖"，
+          # 这类问题最费时间（lockfile 版本、peer 处理规则都在变）。
+          version: 10.33.0
+
+      - name: Static verification
+        # 放在前端构建之前：只校验我们自己的 Java/XML/JS，几秒钟出结果，失败得快
+        run: bash scripts/verify.sh
+
+      - name: Checkout scratch-gui
+        # 单独一步 clone，是为了下一步能对 pnpm-lock.yaml 求哈希当缓存键
+        env:
+          GUI_REF: ${{ vars.BILUP_GUI_REF || 'develop' }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch "$GUI_REF" --single-branch \
+            https://github.com/Bilup/scratch-gui.git .web-src
+          git -C .web-src log --oneline -1
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('.web-src/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-
+
+      - name: Build web bundle
+        # build-web.sh 会复用上一步的 clone，不重复拉代码
+        env:
+          BILUP_GUI_REF: ${{ vars.BILUP_GUI_REF || 'develop' }}
+        run: bash scripts/build-web.sh
+
       - name: Ensure gradlew is executable
         run: chmod +x ./gradlew
 
-      - name: Static verification
-        run: bash scripts/verify.sh
-
       - name: Assemble debug
         run: ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Report APK
+        run: |
+          set -euo pipefail
+          APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -1)
+          echo "APK: $APK"
+          ls -lh "$APK"
+          # 里面必须真有前端产物，否则又是一个只有占位页的空包
+          if ! unzip -l "$APK" | grep -q 'assets/www/editor.html'; then
+            echo "::error::APK 里没有 assets/www/editor.html —— 前端没有被打进去"
+            unzip -l "$APK" | grep 'assets/www' | head -5
+            exit 1
+          fi
+          echo "前端产物已打进去："
+          unzip -l "$APK" | grep 'assets/www' | head -5
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

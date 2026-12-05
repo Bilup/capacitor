@@ -1,0 +1,22 @@
+# 换行符策略。
+#
+# 必须显式写死：Windows 上 core.autocrlf 默认会把 .sh / gradlew 转成 CRLF，
+# 而这几个文件到了 Linux runner 上会以 "bad interpreter: /bin/bash^M" 直接失败。
+# 这类问题在本地完全看不出来，只在 CI 上炸，而且报错信息和真正原因毫无关系。
+* text=auto
+
+*.sh          text eol=lf
+*.yml         text eol=lf
+*.yaml        text eol=lf
+*.gradle      text eol=lf
+*.properties  text eol=lf
+gradlew       text eol=lf
+
+*.bat         text eol=crlf
+
+# 二进制：不做任何换行转换
+*.jar  binary
+*.apk  binary
+*.png  binary
+*.keystore binary
+*.jks  binary

@@ -40,12 +40,33 @@ fi
 
 echo "==> 安装依赖"
 cd "$SRC"
-if command -v corepack >/dev/null 2>&1; then
+node -v
+PNPM_VERSION="${BILUP_PNPM_VERSION:-10.33.0}"
+if command -v pnpm >/dev/null 2>&1; then
+  pnpm -v
+else
+  # 只有在 pnpm 缺失时才用 corepack 兜底，并且锁到指定版本。
+  # 反过来（无条件 corepack enable）会在 CI 里把 action 装好的 pnpm 换掉，
+  # 而 corepack 在没有 packageManager 字段时会自己挑一个版本 —— 结果就是
+  # "本地 10.33 装出来的依赖树" 和 "CI 上另一个版本" 不一致。
+  echo "==> 未找到 pnpm，用 corepack 启用 pnpm@${PNPM_VERSION}"
   corepack enable >/dev/null 2>&1 || true
+  corepack prepare "pnpm@${PNPM_VERSION}" --activate >/dev/null 2>&1 || true
+  pnpm -v || true
 fi
-# --frozen-lockfile：锁文件不一致直接失败，而不是悄悄升级依赖。
-# 构建期依赖漂移是"昨天还能打包今天就不行"最常见的原因。
-pnpm install --frozen-lockfile --prefer-offline
+
+# --frozen-lockfile：锁文件不一致直接失败，避免构建期依赖悄悄漂移。
+# 但这个仓库的上游有时会先改 package.json 再补锁文件，那种情况下不能让整条流水线陪葬，
+# 所以失败后回退为普通安装并明确告警（而不是静默降级）。
+#
+# 注意 pnpm 10 起，在 CI 环境（CI=true）下 install 默认就带 frozen-lockfile，
+# 所以回退时必须显式加 --no-frozen-lockfile，否则第二次尝试还是会被同一条规则挡下。
+if pnpm install --frozen-lockfile --prefer-offline; then
+  :
+else
+  echo "!! --frozen-lockfile 失败（lockfile 与 package.json 不同步），回退为普通安装" >&2
+  pnpm install --no-frozen-lockfile --prefer-offline
+fi
 
 echo "==> 构建"
 pnpm run build

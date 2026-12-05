@@ -79,18 +79,27 @@ app/src/main/
 
 | 工作流 | 触发 | 做什么 |
 |---|---|---|
-| `CI` | push / PR / 手动 | 静态校验 + `assembleDebug` + 上传 APK |
-| `Release` | 打 tag `v*` / 手动 | 构建 Web 产物 + 签名 + 发布 GitHub Release |
+| `CI` | push / PR / 手动 | 静态校验 → 构建 scratch-gui → 打进 assets → `assembleDebug` → 上传可用的 APK |
+| `Release` | 打 tag `v*` / 手动 | 同上 + 签名 `assembleRelease` → 发布 GitHub Release |
+
+CI 出来的 APK **是可用的**（含完整编辑器），只是用 debug 签名。它会在打包后断言
+`assets/www/editor.html` 确实存在 —— 否则说明前端没打进去，直接让流水线红掉，
+免得又产出一个只有占位页的空包。
 
 ### 必须配置的 Secrets
 
-| Secret | 说明 |
-|---|---|
-| `BILUP_KEYSTORE_BASE64` | release keystore 的 base64（`base64 -w0 release.keystore`） |
-| `BILUP_KEYSTORE_PASSWORD` | keystore 密码 |
-| `BILUP_KEY_ALIAS` | 密钥别名 |
-| `BILUP_KEY_PASSWORD` | 密钥密码（通常同上） |
-| `BILUP_GIT_TOKEN` | 可选，`scratch-gui` 为私有仓库时需要 |
+两套名字都认，任选其一（gradle 侧按 `BILUP_*` → 旧名 的顺序回退）：
+
+| 新名 | 旧名（仓库里已有） | 说明 |
+|---|---|---|
+| `BILUP_KEYSTORE_BASE64` | `KEYSTORE_FILE` | release keystore 的 base64 文本 |
+| `BILUP_KEYSTORE_PASSWORD` | `KEYSTORE_PASSWORD` | keystore 密码 |
+| `BILUP_KEY_ALIAS` | `KEY_ALIAS` | 密钥别名 |
+| `BILUP_KEY_PASSWORD` | `KEY_PASSWORD` | 密钥密码（通常同上） |
+| `BILUP_GIT_TOKEN` | —— | 可选，`scratch-gui` 为私有仓库时才需要（当前是公开的） |
+
+> base64 里带换行或 BOM 都可以，gradle 会先清洗再解码；解码后小于 512 字节会
+> 直接报错，避免把一段无效文本当成密钥、直到签名阶段才失败。
 
 > **签名密钥必须沿用旧的 `org.bilup.app` 那一套**（旧仓库备份在
 > `E:\Bilup\_archive\capacitor-legacy-20261205`）。换了 key，老用户无法覆盖安装，
