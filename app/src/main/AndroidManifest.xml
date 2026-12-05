@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+
+    <application
+        android:name=".BilupApp"
+        android:allowBackup="false"
+        android:hardwareAccelerated="true"
+        android:icon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:largeHeap="true"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Bilup"
+        android:usesCleartextTraffic="false">
+
+        <!--
+          守护进程：极轻，永远不加载 WebView。
+          它存在的唯一理由：编辑器进程（含 WebView 渲染进程）整个崩掉时，
+          这里还活着，于是用户看到的是一个页面，而不是"闪退"。
+        -->
+        <activity
+            android:name=".GuardActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode|density|locale|layoutDirection|navigation"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:process=":main"
+            android:windowSoftInputMode="adjustResize">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- 从文件管理器/聊天软件"用 Bilup 打开" sb3 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/zip" />
+                <data android:mimeType="application/x-zip-compressed" />
+                <data android:mimeType="application/x.scratch.sb3" />
+            </intent-filter>
+        </activity>
+
+        <!--
+          编辑器进程：承载 WebView 与全部重活。
+          configChanges 全接管 —— 旋转/深色模式/字体缩放都不重建 Activity，
+          否则一次旋转就是一次整页重载，等于把作品重新打开一遍。
+        -->
+        <activity
+            android:name=".EditorActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode|density|locale|layoutDirection|navigation"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":editor"
+            android:windowSoftInputMode="adjustResize" />
+
+    </application>
+
+</manifest>

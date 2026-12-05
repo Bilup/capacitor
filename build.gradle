@@ -1,0 +1,10 @@
+// Bilup Android —— 自建 WebView 壳
+//
+// 设计要点见 docs/ARCHITECTURE.md：
+//   · 双进程（:main 守护 / :editor 重载编辑器），把渲染崩溃的爆炸半径限制在编辑器进程内
+//   · 零第三方运行时依赖，只依赖 AGP 本身 —— 减少构建期不确定性
+//   · minSdk 26 是硬性要求：onRenderProcessGone 从 API 26 才有，
+//     低于 26 无法接管渲染进程死亡，"不闪退"这个承诺就不可能成立
+plugins {
+    id 'com.android.application' version '8.7.3' apply false
+}

@@ -1,0 +1,75 @@
+plugins {
+    id 'com.android.application'
+}
+
+// ---- 签名材料：只在 CI 注入时启用 ----------------------------------------
+// 未注入时 release 变体产出未签名 APK —— 依然能构建、能装（需手动签名），
+// 保证「任何一台干净的机器 clone 下来就能 assembleRelease」。
+def keystoreB64 = System.getenv('BILUP_KEYSTORE_BASE64')
+def hasReleaseKey = keystoreB64 != null && !keystoreB64.trim().isEmpty()
+
+android {
+    namespace 'org.bilup.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'org.bilup.app'
+        // 26 是硬底线：onRenderProcessGone（API 26）之前无法接管渲染进程死亡
+        minSdk 26
+        targetSdk 35
+
+        versionCode = (project.findProperty('bilupVersionCode') ?: '1').toInteger()
+        // 显式 toString()：CI 传 -PbilupVersionName 时是 Object，直接赋给 String 属性
+        // 在某些 AGP/Groovy 组合下会抛类型转换异常
+        versionName = (project.findProperty('bilupVersionName') ?: '1.0.0').toString()
+    }
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            release {
+                def ks = new File(gradle.gradleUserHomeDir, 'bilup-release.keystore')
+                ks.parentFile.mkdirs()
+                ks.bytes = keystoreB64.decodeBase64()
+                storeFile = ks
+                storePassword = System.getenv('BILUP_KEYSTORE_PASSWORD') ?: ''
+                keyAlias = System.getenv('BILUP_KEY_ALIAS') ?: 'bilup'
+                keyPassword = System.getenv('BILUP_KEY_PASSWORD')
+                        ?: (System.getenv('BILUP_KEYSTORE_PASSWORD') ?: '')
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+        }
+        release {
+            // 刻意不开 R8：本工程有 JS 反射桥接，混淆规则等真机验证过后再开。
+            // 详见 docs/ARCHITECTURE.md 的「为什么先不开 R8」。
+            minifyEnabled false
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseKey) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // 兼容性检查只警告，不阻断构建（CI 用 verify.sh 做真正的前置校验）
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+        warningsAsErrors false
+    }
+}
+
+// 无任何第三方依赖：只有 Android Framework 本体。
+// 这样构建期不需要解析 Maven 依赖，产物最小，且不会被上游库的兼容性变化牵连。
+dependencies {
+}

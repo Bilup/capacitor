@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!--
+      使用平台 Material 主题而不是 AppCompat：
+      本工程刻意不引第三方依赖，主题也就没必要为它引入一整套 support 库。
+      代价是控件样式是系统的，换来的是构建链上少一个变量。
+    -->
+    <style name="Theme.Bilup" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0F1115</item>
+        <item name="android:statusBarColor">#0F1115</item>
+        <item name="android:navigationBarColor">#0F1115</item>
+        <item name="android:colorAccent">#FF7A45</item>
+        <item name="android:colorPrimary">#FF7A45</item>
+        <item name="android:colorPrimaryDark">#0F1115</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
+
+</resources>

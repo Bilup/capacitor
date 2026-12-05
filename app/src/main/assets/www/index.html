@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bilup</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0; padding: 24px 20px calc(24px + env(safe-area-inset-bottom));
+    background: #0F1115; color: #EDEDED;
+    font: 15px/1.55 -apple-system, "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+  }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .dim { color: #9AA0A6; }
+  .card { background: #1A1E26; border-radius: 12px; padding: 14px 16px; margin: 16px 0; }
+  pre { margin: 8px 0 0; white-space: pre-wrap; word-break: break-all; font-size: 12px; color: #B9C0C8; }
+  button {
+    appearance: none; border: 0; border-radius: 10px; padding: 12px 16px; margin: 6px 6px 0 0;
+    background: #2A2F3A; color: #EDEDED; font-size: 14px;
+  }
+  button:active { background: #3A414F; }
+  code { background: #232833; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+</style>
+</head>
+<body>
+
+<h1>Bilup</h1>
+<p class="dim">手机版编辑器</p>
+
+<div class="card">
+  <strong>Web 构建产物缺失</strong>
+  <p class="dim" style="margin:6px 0 0">
+    这是一个占位页。真正的编辑器由 CI 从 <code>scratch-gui</code> 构建后写入
+    <code>app/src/main/assets/www/</code>。当前 APK 里只有这个占位页，所以能装、能启动，
+    但没有编辑器界面。
+  </p>
+</div>
+
+<div class="card">
+  <strong>运行环境</strong>
+  <pre id="profile">读取中…</pre>
+</div>
+
+<div class="card">
+  <strong>自检</strong>
+  <p class="dim" style="margin:6px 0 0">验证原生桥、快照落盘、心跳是否正常。</p>
+  <div>
+    <button id="btn-save">写快照</button>
+    <button id="btn-load">读快照</button>
+    <button id="btn-beat">发心跳</button>
+    <button id="btn-exit">回首页</button>
+  </div>
+  <pre id="out"></pre>
+</div>
+
+<script>
+  // 注意：bilup-bridge.js 不在这里显式引入。
+  // 原生 AssetServer 会给每个 HTML 文档注入它（见 AssetServer#htmlWithShim），
+  // 这样 scratch-gui 的构建产物不需要任何改动也能拿到桥。
+</script>
+<script>
+  const out = document.getElementById('out');
+  const log = (s) => { out.textContent = s + '\n' + out.textContent; };
+
+  document.getElementById('profile').textContent =
+    JSON.stringify(window.Bilup.profile(), null, 2);
+
+  // 占位页本身就绪，通知看门狗开始计时（真正的编辑器里这一步由适配层在
+  // loadProject 完成后调用，不能提前）
+  window.Bilup.pageReady();
+
+  document.getElementById('btn-save').onclick = () => {
+    const ok = window.Bilup.save(JSON.stringify({ hello: 'bilup', at: Date.now() }));
+    log('saveSnapshot → ' + ok);
+  };
+  document.getElementById('btn-load').onclick = () => {
+    log('loadSnapshot → ' + window.Bilup.load());
+  };
+  document.getElementById('btn-beat').onclick = () => {
+    window.Bilup.toast('心跳已发送');
+    log('toast → ok');
+  };
+  document.getElementById('btn-exit').onclick = () => {
+    window.Bilup.exit('manual');
+  };
+</script>
+</body>
+</html>
