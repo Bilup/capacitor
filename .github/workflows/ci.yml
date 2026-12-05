@@ -30,6 +30,12 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # 必须显式列包。留空时 action 会按默认列表去装旧版 `tools` 包，
+          # 而它早已从 SDK 仓库移除 → "Failed to find package 'tools'" → job 直接挂。
+          # 版本要和 app/build.gradle 的 compileSdk 对齐。
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          log-accepted-android-sdk-licenses: true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
